@@ -61,7 +61,7 @@ function EntityTile({ t, s, flash, refresh }) {
   // numbers: at most one decimal, no trailing .0
   const value = missing ? '' : isNaN(Number(s.state)) || s.state === '' ? s.state : String(Math.round(Number(s.state) * 10) / 10)
   let right = null, sub = missing ? tr('Unavailable') : value + (s.unit ? ` ${s.unit}` : '')
-  if (domain === 'switch' || domain === 'light') { right = <Switch on={s?.state === 'on'} disabled={missing} onClick={() => call('toggle')} />; sub = missing ? sub : tr(s.state === 'on' ? 'On' : 'Off') }
+  if (domain === 'switch' || domain === 'light' || domain === 'input_boolean') { right = <Switch on={s?.state === 'on'} disabled={missing} onClick={() => call('toggle')} />; sub = missing ? sub : tr(s.state === 'on' ? 'On' : 'Off') }
   if (domain === 'binary_sensor') { right = <Circle size={12} className={s?.state === 'on' ? 'fill-accent text-accent' : 'text-muted'} />; sub = tr(s?.state === 'on' ? 'Connected' : 'Disconnected') }
   if (domain === 'sensor' && s?.last_answer_by) sub = `${s.state} · ${s.last_answer_by}`
   if (domain === 'button') {
@@ -80,7 +80,7 @@ function EntityTile({ t, s, flash, refresh }) {
         </div>
         {right}
       </div>
-      {domain === 'select' && s?.options && (
+      {(domain === 'select' || domain === 'input_select') && s?.options && (
         <div className="flex flex-wrap gap-1">
           {s.options.map((o) => (
             <button key={o} onClick={() => call('select_option', { option: o })}
@@ -107,7 +107,7 @@ export default function HaTiles({ tab }) {
 
   return (
     <div className="flex h-full flex-col gap-3 overflow-y-auto">
-      {house.tiles?.[tab]?.talk && <JarvisTalk />}
+      {house.tiles?.[tab]?.talk && <JarvisTalk key={tab} who={typeof house.tiles[tab].talk === 'string' ? house.tiles[tab].talk : undefined} />}
       {error && <p className="text-sm text-muted">Home Assistant: {error}</p>}
       {sections.map((sec) => (
         <div key={sec.section} className="flex shrink-0 flex-col gap-2">

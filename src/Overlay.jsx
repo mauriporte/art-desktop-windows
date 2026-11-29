@@ -57,7 +57,7 @@ function Tile({ tile, s, edit, remove, flash, open, resize, projects, loaded, ce
   const tap = () => {
     if (edit) return open()
     const go = () => tile.url ? window.art?.overlay.openUrl(tile.url) : tile.app ? window.art?.overlay.openApp(tile.app) : tile.nav && window.art?.overlay.openHa(tile.nav)
-    if (tile.assist) return window.art?.overlay.talk()
+    if (tile.assist) return window.art?.overlay.talk(typeof tile.assist === 'string' ? tile.assist : undefined)
     if (tile.projects) return projects()
     // a request to another Claude session (e.g. "make a new Home Info"), sent as the user's own words, then whatever it opens
     if (tile.relay) {
