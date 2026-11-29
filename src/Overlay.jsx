@@ -25,7 +25,7 @@ const SIZES = [[1, 1], [2, 1], [1, 2], [2, 2], [3, 2], [4, 2]]
 // the voice assistant's talk card), nav (an HA path, opened in the browser), camera (a live picture)
 function Tile({ tile, s, edit, remove, flash, open, resize, projects, loaded, cell = CELL, row = cell }) {
   const domain = tile.entity?.split('.')[0], Icon = ICON[domain] ?? CircleDot, on = isOn(s)
-  const link = tile.nav || tile.url || tile.app || tile.action || tile.assist || tile.relay || tile.projects // opens or does something (it may still show its entity's value)
+  const link = tile.nav || tile.url || tile.app || tile.launch || tile.action || tile.assist || tile.relay || tile.projects // opens or does something (it may still show its entity's value)
   // before the first read nothing is "unavailable" yet: the tile just waits
   const missing = tile.entity ? (s ? s.state === 'unavailable' : loaded) : !link
   const [armed, setArmed] = useState(false)
@@ -59,6 +59,7 @@ function Tile({ tile, s, edit, remove, flash, open, resize, projects, loaded, ce
     const go = () => tile.url ? window.art?.overlay.openUrl(tile.url) : tile.app ? window.art?.overlay.openApp(tile.app) : tile.nav && window.art?.overlay.openHa(tile.nav)
     if (tile.assist) return window.art?.overlay.talk(typeof tile.assist === 'string' ? tile.assist : undefined, tile.mode) // mode: chat | voice
     if (tile.projects) return projects()
+    if (tile.launch) return window.art?.overlay.launch(tile.launch) // a program named in this device's house.json "launch"
     // a request to another Claude session (e.g. "make a new Home Info"), sent as the user's own words, then whatever it opens
     if (tile.relay) {
       if (tile.confirm && !armed) { setArmed(true); setTimeout(() => setArmed(false), 5000); return flash(t(tile.confirm)) }

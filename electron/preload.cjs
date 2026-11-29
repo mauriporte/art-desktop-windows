@@ -70,6 +70,7 @@ contextBridge.exposeInMainWorld('art', {
     openHa: (p) => ipcRenderer.send('overlay:openHa', p),
     openUrl: (u) => ipcRenderer.send('overlay:openUrl', u),
     openApp: (n) => ipcRenderer.send('overlay:openApp', n),
+    launch: (n) => ipcRenderer.send('overlay:launch', n),
     relay: (session, text) => ipcRenderer.invoke('overlay:relay', session, text),
     projects: () => ipcRenderer.invoke('projects:list'),
     notesTree: (folder) => ipcRenderer.invoke('notes:tree', folder),

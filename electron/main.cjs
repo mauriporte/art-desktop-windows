@@ -959,6 +959,14 @@ ipcMain.handle('ha:events', wrap((ids, start, end) => remote.haEvents(ids, start
 // link tiles: a web address (http/https only), or one of the dock's apps by name (e.g. the mail client)
 ipcMain.on('overlay:openUrl', (_e, url) => { if (/^(https?:\/\/|obsidian:\/\/open\?)/i.test(String(url))) shell.openExternal(url) }) // web pages, or an Obsidian note
 ipcMain.on('overlay:openApp', (_e, name) => { const a = dockApps().find((x) => x.name === name); if (a) openApp(a.lnk) })
+// a "launch" tile (shared on every device, e.g. "Flux"): only the name travels; what it runs is this device's own
+// house.json "launch": { "<name>": { exe, args } }, so the shared master can't start arbitrary programs
+ipcMain.on('overlay:launch', (_e, name) => {
+  const l = Object.hasOwn(house().launch ?? {}, name) && house().launch[name]
+  if (!l?.exe) return
+  try { require('child_process').spawn(l.exe, Array.isArray(l.args) ? l.args.map(String) : [], { detached: true, stdio: 'ignore' }).unref() } catch (e) { overlayLog(e) }
+  if (overlayWin && !overlayWin.isDestroyed() && !overlayConf().pinned) overlayWin.close()
+})
 app.whenReady().then(() => globalShortcut.register('Control+Alt+H', toggleOverlay))
 app.on('will-quit', () => globalShortcut.unregisterAll())
 
