@@ -76,7 +76,9 @@ function IdeasMap({ notes }) {
   }, [])
   useEffect(() => {
     map.current = L.map(box.current, { zoomControl: false, attributionControl: true }).setView([41.39, 2.17], 12)
-    L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', { attribution: '© OpenStreetMap © CARTO', subdomains: 'abcd', maxZoom: 19 }).addTo(map.current)
+    // CARTO tiles now need an API key (27/11): keyless OSM, darkened with a filter
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap', maxZoom: 19 }).addTo(map.current)
+      .getContainer().style.filter = 'invert(1) hue-rotate(180deg) brightness(0.9) contrast(0.9)'
     layer.current = L.layerGroup().addTo(map.current)
     return () => map.current.remove()
   }, [])
