@@ -1,0 +1,31 @@
+[package]
+name = "art-desktop"
+version = "0.2.0"
+edition = "2021"
+description = "A.R.T. Desktop for Windows, Tauri v2 shell: the React UI in ../src, the shared backend in mauriporte/art-core"
+license = "MIT"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+art-core = { git = "https://github.com/mauriporte/art-core", branch = "main" }
+tauri = { version = "2", features = [] }
+tauri-plugin-global-shortcut = "2"
+tauri-plugin-opener = "2"
+windows-sys = { version = "0.59", features = ["Win32_UI_WindowsAndMessaging", "Win32_Graphics_Gdi", "Win32_Foundation", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_SystemInformation"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "multipart"] }
+ring = "0.17"
+png = "0.18"
+serde_json = "1"
+dirs = "6"
+base64 = "0.22"
+tokio = { version = "1", features = ["time"] }
+
+[features]
+# the app's pages served from the binary (the release build); set by `cargo build --release --features custom-protocol`
+custom-protocol = ["tauri/custom-protocol"]
+
+[profile.release]
+strip = true
+lto = true

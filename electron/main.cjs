@@ -19,7 +19,8 @@ ideas.setup({ house })
 // see-through window with a short orange dash stays as the hover target (acrylic windows can't be shorter than ~30 px).
 const DOCK_THICK = 280, DOCK_STEP = 60 // dock depth (room for the largest magnify, 4x), and the space per app icon along it
 const KINDS = {
-  notch: { size: () => ({ w: 720, h: 560 }), hot: () => ({ w: 120, h: 6 }) },
+  // fit: the height its tab's tiles need (notch:height)
+  notch: { size: (b, e, x, fit) => ({ w: 720, h: fit ?? 560 }), hot: () => ({ w: 120, h: 6 }) },
   // the remote panel opens only from the top-right corner of its screen: a small corner hot spot
   panel: { size: (b) => ({ w: 380, h: b.height }), hot: () => ({ w: CORNER, h: CORNER, corner: 'tr' }) },
   // the Spotify slide-in: top of the left edge of the left screen, collapses to the left like the panel
@@ -48,8 +49,8 @@ const CORNER = 12       // corner hot spots (px)
 let extraApps = 0 // open apps that aren't pinned (the dock grows to fit them)
 const wins = []
 
-function bounds(kind, b, edge, expanded) {
-  const s = KINDS[kind].size(b, edge, expanded), h = KINDS[kind].hot(b, edge)
+function bounds(kind, b, edge, expanded, fit) {
+  const s = KINDS[kind].size(b, edge, expanded, fit), h = KINDS[kind].hot(b, edge)
   const cx = Math.round(b.x + (b.width - s.w) / 2), cy = Math.round(b.y + (b.height - s.h) / 2)
   const hx = h.x ?? Math.round(b.x + (b.width - h.w) / 2)
   const hy = h.top || h.corner ? b.y : h.bottom ? b.y + b.height - h.h : Math.round(b.y + (b.height - h.h) / 2)
@@ -110,7 +111,7 @@ function dockShape(w, s) {
 const dockOnTop = (w) => dockConf()._onTop?.[screenKey(w.display)] !== false
 function place(w, open) {
   w.open = open
-  const p = bounds(w.kind, w.display.bounds, w.edge, w.expanded)
+  const p = bounds(w.kind, w.display.bounds, w.edge, w.expanded, w.fit)
   w.hot.setBounds(p.hot)
   if (w.kind === 'dock') w.win.setShape(dockShape(w, p.s))
   w.win.setContentBounds({ ...(open ? p.open : p.closed), width: p.s.w, height: p.s.h })
@@ -118,6 +119,14 @@ function place(w, open) {
   else w.hot.showInactive()
   if (open && w.kind === 'dock' && !dockOnTop(w)) w.win.moveTop()
 }
+
+// the notch's height for its tab's tiles (Notch.jsx), 160 up to its screen; applied at once while it's open
+ipcMain.on('notch:height', (e, h) => {
+  const w = wins.find((x) => x.win.webContents === e.sender && x.kind === 'notch'), v = Math.round(Number(h))
+  if (!w || !(v >= 160 && v <= 2000) || w.fit === v) return
+  w.fit = v
+  if (w.open) place(w, true)
+})
 
 function createIndicator(kind, display, edge) {
   const hot = new BrowserWindow({

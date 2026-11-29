@@ -4,6 +4,7 @@ const lang = () => { try { return localStorage.getItem('lang') || 'es' } catch {
 
 contextBridge.exposeInMainWorld('art', {
   setOpen: (open) => ipcRenderer.send('notch:open', open),
+  notchHeight: (h) => ipcRenderer.send('notch:height', h),
   onOpened: (fn) => ipcRenderer.on('notch:opened', fn),
   panelPinned: (on) => ipcRenderer.send('panel:pinned', on),
   inside: () => ipcRenderer.invoke('notch:inside'),

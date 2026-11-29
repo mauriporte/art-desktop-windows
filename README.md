@@ -87,6 +87,18 @@ taskbar back), then delete the folder.
 `npm run build` builds the page into `dist/`; `node_modules\electron\dist\electron.exe .` runs it.
 `--open=notch|panel|dock --tab=<name>` starts a window already open, for checking layouts.
 
+## Tauri shell (v0.2.0)
+
+`src-tauri/` is a second shell for the same React UI: Tauri v2 on WebView2, much lighter and faster than Electron.
+`electron/preload.cjs` runs unchanged inside it (`src-tauri/src/shim.js`), so both shells share `src/`.
+
+- Build: `npm run build`, then `cargo build --release --features custom-protocol` in `src-tauri/`.
+- Run: `src-tauri\target\release\art-desktop.exe --edges` (owns the screen edges: notch, docks, side panel, widgets,
+  the Joint Remote receiver). Stop the Electron app first; both can't own the edges at once.
+- It needs the shared backend crate `art-core` (a git dependency, `src-tauri/Cargo.toml`).
+- Settings live in the same `%USERPROFILE%\.config\art-desktop` files as the Electron app. Page settings (glass,
+  tile order, language) are kept per shell.
+
 ## Credits
 
 The dock's default icon pack, **Mac Dark** (`icon-packs/Mac Dark`), puts every app's own symbol on the same dark tile:

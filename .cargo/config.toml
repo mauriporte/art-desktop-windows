@@ -1,0 +1,2 @@
+[net]
+git-fetch-with-cli = true  # art-core is a private repo: cargo uses git (and its gh credentials)

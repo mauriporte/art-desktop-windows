@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react'
 // background made see-through so the notch's glass shows behind the cards.
 const HIDE_CHROME = `(() => {
   if (localStorage.getItem('dockedSidebar') !== '"always_hidden"') { localStorage.setItem('dockedSidebar', '"always_hidden"'); location.reload(); return }
-  const css = ':host{--header-height:0px!important;--primary-background-color:transparent!important;--lovelace-background:transparent!important}' +
+  const css = '::-webkit-scrollbar{display:none}:host{--header-height:0px!important;--primary-background-color:transparent!important;--lovelace-background:transparent!important}' +
     '.header,.toolbar,app-header{display:none!important}#view{padding-top:0!important;min-height:auto!important;background:transparent!important}'
   const tick = () => { try {
     document.documentElement.style.setProperty('--primary-background-color', 'transparent')

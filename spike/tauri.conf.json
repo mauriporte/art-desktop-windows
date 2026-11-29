@@ -1,0 +1,25 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "art-spike",
+  "version": "0.0.1",
+  "identifier": "me.art.spike",
+  "build": { "frontendDist": "dist" },
+  "app": {
+    "withGlobalTauri": false,
+    "windows": [
+      {
+        "label": "spike",
+        "url": "index.html",
+        "x": 40, "y": 40, "width": 420, "height": 160,
+        "transparent": true,
+        "decorations": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "shadow": false,
+        "focus": false,
+        "resizable": false
+      }
+    ]
+  },
+  "bundle": { "active": false }
+}

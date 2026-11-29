@@ -261,9 +261,31 @@ export default function Notch() {
   const readEdges = () => { const el = strip(); if (!el) return; const l = el.scrollLeft > 1, r = el.scrollLeft + el.clientWidth < el.scrollWidth - 1; if (l !== edges.l || r !== edges.r) setEdges({ l, r }) }
   useLayoutEffect(readEdges)
   const radios = useRadios(open)
+  // the notch's height follows the tiles of the tab: tile tabs measure their content, the rest (HA views,
+  // screens, lists) keep the full height; the app resizes the window
+  const root = useRef(), body = useRef(), fitH = useRef(0)
+  const FIT = ['Dashboards', 'Power', 'Controls', 'Today']
+  useLayoutEffect(() => {
+    const el = body.current, page = el?.firstElementChild
+    const fits = open && (house.tiles?.[tab] || FIT.includes(tab))
+    const measure = () => {
+      let h = 560
+      if (fits && el && page) {
+        const kids = [...page.children], top = page.getBoundingClientRect().top - page.scrollTop
+        const natural = kids.length ? Math.max(...kids.map((k) => k.getBoundingClientRect().bottom - top)) : page.scrollHeight
+        h = Math.ceil(el.getBoundingClientRect().top - root.current.getBoundingClientRect().top + natural + 20)
+      }
+      h = Math.max(160, fits ? Math.min(screen.availHeight - 40, h) : h) // a tile tab may grow past 560, up to the screen (Luna)
+      if (Math.abs(h - fitH.current) > 2) { fitH.current = h; window.art?.notchHeight?.(h) }
+    }
+    measure()
+    if (!fits || !page) return
+    const ro = new ResizeObserver(measure); ro.observe(page); [...page.children].forEach((k) => ro.observe(k))
+    return () => ro.disconnect()
+  })
 
   return (
-    <div className="relative h-full w-full overflow-hidden" onMouseEnter={enter}
+    <div ref={root} className="relative h-full w-full overflow-hidden" onMouseEnter={enter}
       style={{ textShadow: '0 1px 3px rgba(0,0,0,.85)' }}>
       {/* the window itself is see-through: the controls float; the Glass/Solid slider only adds a dark tint */}
       <div className="absolute inset-0 rounded-b-3xl" style={{ background: `rgba(5,5,5,${tint / 100})` }} />
@@ -342,7 +364,7 @@ export default function Notch() {
               {pinned ? <Pin size={16} /> : <PinOff size={16} />}
             </button>
           </div>
-          <div className="min-h-0 flex-1">
+          <div ref={body} className="min-h-0 flex-1">
             {tab === 'Today' ? <Today city={city} setCity={setCity} /> : tab === 'Controls' ? <Controls radios={radios} /> : tab === 'Remote' ? <Remote /> : tab === 'Screens' ? <Screens /> : tab === 'Claude' ? <ClaudeTab /> : tab === 'Torrents' ? <Torrents /> : tab === 'Dashboards' ? <Dashboards /> : tab === 'Clipboard' ? <Clipboard /> : tab === 'Power' ? <Power /> : tab === 'Ideas' ? <Ideas /> : tab === 'Calendar' ? <CalendarTile /> : house.tiles?.[tab] ? <HaTiles key={tab} tab={tab} /> : house.views?.[tab] ? <HaView key={tab} path={house.views[tab]} /> : null}
           </div>
         </div>
