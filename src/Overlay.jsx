@@ -299,7 +299,7 @@ function ScreensPanel({ server, close, flash }) {
   const beans = server.screens === 'ADB'
   const read = () => {
     ha('states', [...server.apps.map((a) => a.entity), ...(beans ? server.apps.map(screenOf) : [])]).then((r) => r.value && setStates(r.value))
-    if (beans && house.adbControl?.api) fetch(`${house.adbControl.api}/viewdata`, { signal: AbortSignal.timeout(5000) }).then((r) => r.json()).then((j) => setView(j.devices)).catch(() => {})
+    if (beans && house.adbControl?.api) ha('adbView', '').then((r) => r.value && setView(r.value.devices))
   }
   useEffect(() => { read(); const id = setInterval(read, 2000); return () => clearInterval(id) }, [server])
   return (

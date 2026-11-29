@@ -288,6 +288,15 @@ ipcMain.handle('ha:deviceKey', wrap((host, key) => remote.jrMedia(host, key)))
 // the dashboard's Global Player: this PC first, then every paired
 // Joint Remote device in the Remote page's order, each asked {"type":"now"} in parallel (3 s); one that doesn't answer is
 // a greyed "offline" row. Commands go the same way, only the Global Player's own ones
+// ADB Control's device list (house.json adbControl.api /viewdata), read here and not by the page: a page served from an
+// origin (Tauri) can't fetch it, the API sends no CORS header
+ipcMain.handle('ha:adbView', wrap(async (mode) => {
+  const api = house().adbControl?.api
+  if (!api) throw new Error('No adbControl.api in house.json')
+  const r = await fetch(`${api}/viewdata${mode === 'stream' ? '?mode=stream' : ''}`, { signal: AbortSignal.timeout(8000) })
+  if (!r.ok) throw new Error(`ADB Control ${r.status}`)
+  return r.json()
+}))
 ipcMain.handle('ha:gpNow', wrap(async () => {
   const peers = remote.jrStore().peers
   const list = remote.devices().filter((d) => d.host && peers[d.host])

@@ -89,8 +89,8 @@ export default function Screens({ only, tick }) {
   const [adding, setAdding] = useState(false) // the + form (HA's "Conectar otro VNC")
   const load = () => mode === 'VNC'
     ? window.art?.ha('vnc').then((r) => { if (r.error) setError(`VNC Control: ${r.error}`); else { setVnc(r.value); setError('') } })
-    : fetch(`${API()}/viewdata${mode === 'Stream' ? '?mode=stream' : ''}`, { signal: AbortSignal.timeout(8000) })
-    .then((r) => r.json()).then((j) => { setDevs(j.devices.filter((d) => d.shown !== false)); setError('') })
+    // read by the app, not fetched here: a Tauri page may not (the API sends no CORS header)
+    : window.art.ha('adbView', mode === 'Stream' ? 'stream' : '').then((r) => { if (r.error) throw new Error(r.error); setDevs(r.value.devices.filter((d) => d.shown !== false)); setError('') })
     .catch((e) => setError(`${t('ADB Control not reachable')} (${e.message})`))
   useEffect(() => { setDevs(null); setVnc(null); load() }, [mode])
   useEffect(() => { if (tick !== undefined) load() }, [tick]) // the panel saw the set of shown screens change
