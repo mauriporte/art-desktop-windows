@@ -919,11 +919,11 @@ setInterval(() => {
 // an imported navigation tile: that HA page in the browser (paths inside HA only)
 ipcMain.on('overlay:openHa', (_e, p) => { const url = remote.haUrl(); if (url && /^\/[\w\-/?=&.]*$/.test(String(p))) shell.openExternal(url + p) })
 // the voice assistant tile: the overlay closes and the notch on that screen opens its talk card
-ipcMain.on('overlay:talk', (_e, who) => {
+ipcMain.on('overlay:talk', (_e, who, mode) => {
   if (overlayWin && !overlayWin.isDestroyed()) overlayWin.close()
   const d = screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
   const w = wins.find((x) => x.kind === 'notch' && x.display.id === d.id)
-  if (w) { place(w, true); w.win.webContents.send('notch:opened'); w.win.webContents.send('notch:talk', who) }
+  if (w) { place(w, true); w.win.webContents.send('notch:opened'); w.win.webContents.send('notch:talk', who, mode) }
 })
 ipcMain.handle('overlay:tiles', () => overlayConf())
 ipcMain.handle('overlay:save', async (_e, list) => {

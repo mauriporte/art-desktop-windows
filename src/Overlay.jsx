@@ -57,7 +57,7 @@ function Tile({ tile, s, edit, remove, flash, open, resize, projects, loaded, ce
   const tap = () => {
     if (edit) return open()
     const go = () => tile.url ? window.art?.overlay.openUrl(tile.url) : tile.app ? window.art?.overlay.openApp(tile.app) : tile.nav && window.art?.overlay.openHa(tile.nav)
-    if (tile.assist) return window.art?.overlay.talk(typeof tile.assist === 'string' ? tile.assist : undefined)
+    if (tile.assist) return window.art?.overlay.talk(typeof tile.assist === 'string' ? tile.assist : undefined, tile.mode) // mode: chat | voice
     if (tile.projects) return projects()
     // a request to another Claude session (e.g. "make a new Home Info"), sent as the user's own words, then whatever it opens
     if (tile.relay) {
@@ -560,32 +560,16 @@ export default function Overlay() {
   const [editing, setEditing] = useState(null) // the tile being edited
   const [servers, setServers] = useState([])
   const [pinned, setPinned] = useState(false)
-  // everything fits on one screen: the cells shrink while the layout runs off the bottom, and grow back (up to
-  // CELL) when a whole row of room opens up
-  const [cell, setCell] = useState(CELL)
-  const body = useRef()
-  // the grid's rows take whatever height makes the grid end where the side column ends; the columns keep their width
-  const side = useRef()
-  const [row, setRow] = useState(null)
+  // the grid fills the whole screen: columns and rows share the room equally; the cell size
+  // is measured only for the resize handle's snapping
+  const [cell, setCell] = useState(CELL), [row, setRow] = useState(CELL)
+  const body = useRef(), side = useRef()
   useLayoutEffect(() => {
-    const grid = body.current?.querySelector('.grid'), col = side.current
-    if (!grid || !col) return
-    const rows = getComputedStyle(grid).gridTemplateRows.split(' ').filter(Boolean).length
-    const kids = [...col.children], top = grid.getBoundingClientRect().top
-    // the side column's own height (it stretches to the row, so its parts are added up)
-    const end = kids.reduce((h, k) => h + k.getBoundingClientRect().height, 0) + 8 * (kids.length - 1) + 4 + col.getBoundingClientRect().top
-    const want = rows ? Math.max(40, Math.floor((end - top - (rows - 1) * GAP) / rows)) : null
-    if (want && Math.abs(want - (row ?? cell)) > 1) setRow(want)
-  })
-  useLayoutEffect(() => {
-    // the grid's own square-cell height, not the body's: the side column can't shrink with the cells, and measuring it
-    // here sent the cells down to the minimum (narrow tiles, 14/11)
     const grid = body.current?.querySelector('.grid')
     if (!grid) return
-    const rows = getComputedStyle(grid).gridTemplateRows.split(' ').filter(Boolean).length
-    const b = grid.getBoundingClientRect().top + rows * cell + (rows - 1) * GAP
-    if (b > innerHeight - 24 && cell > 64) setCell((c) => c - 6)
-    else if (b < innerHeight - 24 - (cell + GAP) && cell < CELL) setCell((c) => Math.min(CELL, c + 6))
+    const cs = getComputedStyle(grid), w = parseFloat(cs.gridTemplateColumns), h = parseFloat(cs.gridTemplateRows)
+    if (w && Math.abs(w - cell) > 1) setCell(w)
+    if (h && Math.abs(h - row) > 1) setRow(h)
   })
   const [locked, setLocked] = useState(false)
   const [server, setServer] = useState(null) // the server whose apps are showing
@@ -619,19 +603,19 @@ export default function Overlay() {
   return (
     <div className="fixed inset-0 select-none text-white" style={{ background: `rgba(5,5,5,${glass * 0.006})`, '--glass': glass / 100, textShadow: '0 1px 3px rgba(0,0,0,.6)' }}
       onClick={(e) => { if (e.target === e.currentTarget && !edit) close() }}>
-      <div className="mx-auto flex h-full w-fit flex-col gap-5 px-10 py-8" onClick={(e) => { if (e.target === e.currentTarget && !edit) close() }}>
+      <div className="flex h-full w-full flex-col p-[14px]" onClick={(e) => { if (e.target === e.currentTarget && !edit) close() }}>
         {!tiles.length && !edit && <p className="text-muted">{t('No tiles yet: press Edit, then + to add your lights, switches and scenes.')}</p>}
         {/* the tile grid (square cells; big tiles span several and the rest fill the gaps; drag any tile to move it),
             with the servers in a column beside it */}
-        <div ref={body} className="flex items-stretch justify-center gap-5">
-        <div className="flex flex-col gap-3">
+        <div ref={body} className="flex min-h-0 flex-1 items-stretch gap-[14px]">
+        <div className="flex min-w-0 flex-1 flex-col gap-3">
         {/* no title; this row only holds the flash message, level with the controls in the side column */}
         <div className="flex h-9 items-center gap-3">
           <span className="text-sm text-accent">{msg}</span>
         </div>
-        <Sortable name="overlay" locked={locked} className="grid content-start transition-opacity" style={{ opacity: fade, gridTemplateColumns: `repeat(${COLS}, ${cell}px)`, gridAutoRows: `${row ?? cell}px`, gridAutoFlow: 'dense', gap: GAP }}>
+        <Sortable name="overlay" locked={locked} className="grid min-h-0 flex-1 transition-opacity" style={{ opacity: fade, gridTemplateColumns: `repeat(${COLS}, minmax(0, 1fr))`, gridAutoRows: 'minmax(0, 1fr)', gridAutoFlow: 'dense', gap: GAP }}>
           {tiles.map((x) => x.calendar ? <CalendarTile key={x.id} span={[x.w ?? 4, x.h ?? 2]} edit={edit} open={() => setEditing(x)} remove={() => change(tiles.filter((y) => y !== x))} />
-            : <Tile key={x.id ?? x.entity} span={[x.w ?? 1, x.h ?? 1]} tile={x} s={states[x.entity]} loaded={statesLoaded} edit={edit} flash={flash} cell={cell} row={row ?? cell}
+            : <Tile key={x.id ?? x.entity} span={[x.w ?? 1, x.h ?? 1]} tile={x} s={states[x.entity]} loaded={statesLoaded} edit={edit} flash={flash} cell={cell} row={row}
             open={() => setEditing(x)} remove={() => change(tiles.filter((y) => y !== x))} projects={() => setProjectsOpen(true)}
             resize={(w, h, keep) => { const list = tiles.map((y) => (y === x ? { ...y, w, h } : y)); keep ? change(list) : setTiles(list) }} />)}
           {edit && <button key="+" onClick={() => setPicking(true)} title={t('Add a tile')}
@@ -640,7 +624,7 @@ export default function Overlay() {
         </div>
         {/* the servers, one under the other; a tap slides its apps in from the right */}
         {/* drag to reorder them too (locked with the rest) */}
-        <div ref={side} className="flex max-h-[calc(100vh-4rem)] w-[250px] shrink-0 flex-col gap-2">
+        <div ref={side} className="flex w-[250px] shrink-0 flex-col gap-2">
           {/* the controls: an invisible tile on top of the first side tile, outside the grid's margins */}
           {/* right-aligned: the click-through button keeps its corner whether or not the others show */}
           <div className="flex h-9 items-center justify-end gap-2">
