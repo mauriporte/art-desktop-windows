@@ -160,6 +160,21 @@ function MediaSession {
   # something playing (Spotify first), else a paused Spotify, else whatever Windows calls current
   @(($play | Where-Object $isSp), $play, ($all | Where-Object $isSp), $script:mediaMgr.GetCurrentSession()) | ForEach-Object { $_ } | Where-Object { $_ } | Select-Object -First 1
 }
+# the player's friendly name for Joint Remote's Global Player ("appLabel"): a packaged app's display name, else the running
+# program's own description (Spotify.exe -> "Spotify"), else the id without ".exe"; remembered per id
+[void][Windows.ApplicationModel.AppInfo, Windows.ApplicationModel, ContentType = WindowsRuntime]
+$AppLabels = @{}
+function AppLabel($id) {
+  if ($AppLabels.ContainsKey($id)) { return $AppLabels[$id] }
+  $n = $null
+  try { $n = [Windows.ApplicationModel.AppInfo]::GetFromAppUserModelId($id).DisplayInfo.DisplayName } catch {}
+  if (-not $n -and $id -match '\.exe$') {
+    $pr = Get-Process -Name ([IO.Path]::GetFileNameWithoutExtension($id)) -ErrorAction SilentlyContinue | Where-Object { $_.Path } | Select-Object -First 1
+    if ($pr) { try { $n = $pr.MainModule.FileVersionInfo.FileDescription } catch {} }
+  }
+  if (-not $n) { return ($id -replace '\.exe$', '') } # not remembered: the program may simply not be running yet
+  $AppLabels[$id] = $n; return $n
+}
 function MediaInfo {
   $s = MediaSession
   if (-not $s) { return '{"none":true}' }
@@ -168,7 +183,7 @@ function MediaInfo {
   $title = $p.Title; $artist = $p.Artist
   # the Spotify web player puts "Song <bullet> Artists" in the title and leaves the artist empty
   if (-not $artist -and $title -match "^(.*?) $([char]0x2022) (.*)$") { $title = $Matches[1]; $artist = $Matches[2] }
-  @{ app = $s.SourceAppUserModelId; raw = $p.Title; playing = ($s.GetPlaybackInfo().PlaybackStatus.ToString() -eq 'Playing'); title = $title; artist = $artist;
+  @{ app = $s.SourceAppUserModelId; appLabel = (AppLabel $s.SourceAppUserModelId); raw = $p.Title; playing = ($s.GetPlaybackInfo().PlaybackStatus.ToString() -eq 'Playing'); status = $s.GetPlaybackInfo().PlaybackStatus.ToString(); title = $title; artist = $artist;
      album = $p.AlbumTitle; position = $tl.Position.TotalSeconds; duration = $tl.EndTime.TotalSeconds;
      updatedAt = $tl.LastUpdatedTime.ToUnixTimeMilliseconds(); hasArt = [bool]$p.Thumbnail } | ConvertTo-Json -Compress
 }
@@ -190,7 +205,9 @@ function MediaArt {
 function MediaControl($what) {
   $s = MediaSession
   if (-not $s) { return '{"none":true}' }
-  $op = switch ($what) { 'play' { $s.TryTogglePlayPauseAsync() } 'next' { $s.TrySkipNextAsync() } 'prev' { $s.TrySkipPreviousAsync() } }
+  $op = switch ($what) { 'play' { $s.TryTogglePlayPauseAsync() } 'next' { $s.TrySkipNextAsync() } 'prev' { $s.TrySkipPreviousAsync() }
+    'resume' { $s.TryPlayAsync() } 'pause' { $s.TryPauseAsync() } 'stop' { $s.TryStopAsync() } }
+  if (-not $op) { return '{"error":"unknown"}' }
   [void](Await $op ([bool])); '{"ok":true}'
 }
 

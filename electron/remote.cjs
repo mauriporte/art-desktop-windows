@@ -69,7 +69,8 @@ const jrPairStart = (host) => jrPost(host, '/pair/start', '{}')
 async function jrPairFinish(host, code) {
   const st = jrStore()
   const j = await jrPost(host, '/pair/finish', JSON.stringify({ id: st.id, name: os.hostname(), kind: 'desktop', code: code.trim() }))
-  st.peers[host] = { name: j.name || host, secret: j.secret }
+  // keep what the receiver side knows (id, kind), so a peer whose address changes is still found by its id (JLR, 29/11)
+  st.peers[host] = { ...st.peers[host], ...(j.id && { id: j.id }), ...(j.kind && { kind: j.kind }), name: j.name || host, secret: j.secret }
   writeSecret(JR_STORE, st)
 }
 

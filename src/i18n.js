@@ -5,6 +5,11 @@ import { house } from './house.js'
 // EN / ES for every window (notch, panel, docks): texts are written in English and looked up here for Spanish.
 // The choice is kept per viewer; every open window follows a change at once (the storage event).
 const ES = {
+  // the dashboard's Global Player, and the slider's accent selectors
+  All: 'Todos', 'This device': 'Este Dispositivo',
+  'Global Player': 'Reproductor global', Follow: 'Seguir', 'No connection': 'sin conexión', 'Open Flux Music': 'Abrir Flux Music',
+  'Open projectM': 'Abrir projectM', 'Lock the visual': 'Bloquear el visual', 'Playback controls': 'Controles de reproducción', playing: 'en reproducción',
+  'not installed here': 'no instalado aquí',
   // notch tabs and header
   Today: 'Hoy', Controls: 'Controles', Remote: 'Mando', Screens: 'Pantallas', Buttons: 'Botones', Look: 'Aspecto',
   Glass: 'Cristal', Solid: 'Sólido', Accent: 'Color de acento', 'All devices': 'Todos los dispositivos',
