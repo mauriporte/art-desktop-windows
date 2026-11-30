@@ -108,6 +108,13 @@ fn phys(r: R, sc: f64) -> (i32, i32, i32, i32) {
 fn set_shape(app: &AppHandle, label: &str, r: R, sc: f64) {
     if let Some(h) = hwnd_of(app, label) { let _ = app.run_on_main_thread(move || win::region(h, phys(r, sc))); }
 }
+/// shown without taking the focus (Electron's showInactive): tao's show() activates the window (SW_SHOW), and an
+/// activated borderless window gets its "Tauri App" title bar painted by Windows (seen on every dock press, 30/11)
+fn show_inactive(app: &AppHandle, label: &str) {
+    if let Some(h) = hwnd_of(app, label) {
+        let _ = app.run_on_main_thread(move || unsafe { windows_sys::Win32::UI::WindowsAndMessaging::ShowWindow(h as _, windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNOACTIVATE); });
+    }
+}
 fn raise(app: &AppHandle, label: &str, topmost: bool) {
     if let Some(h) = hwnd_of(app, label) { let _ = app.run_on_main_thread(move || win::raise(h, topmost)); }
 }
@@ -148,8 +155,9 @@ pub fn place(app: &AppHandle, label: &str, open: bool) {
     set(app, &s.hot, hot);
     if s.kind == "dock" { set_shape(app, &s.label, shape_of(s), s.sc) }
     set(app, &s.label, if open { o } else { c });
-    if let Some(h) = app.get_webview_window(&s.hot) { let _ = if open { h.hide() } else { h.show() }; }
-    if let Some(w) = app.get_webview_window(&s.label) { let _ = w.show(); if open { let _ = w.emit_to(w.label(), "notch:opened", json!([])); } }
+    if let Some(h) = app.get_webview_window(&s.hot) { if open { let _ = h.hide(); } else { show_inactive(app, &s.hot) } }
+    show_inactive(app, &s.label);
+    if open { if let Some(w) = app.get_webview_window(&s.label) { let _ = w.emit_to(w.label(), "notch:opened", json!([])); } }
     // a dock that isn't always on top still comes up front when it opens
     if open && s.kind == "dock" && !on_top(s.screen) { raise(app, &s.label, false) }
 }
@@ -186,7 +194,7 @@ fn create(app: &AppHandle, kind: &'static str, screen: R, sc: f64, edge: &str) -
     let q = format!("indicator.html?edge={edge}&kind={kind}&corner={corner}&r={},{},{},{}", h.x, h.y, h.w, h.h);
     let w = crate::page_at(app, &hot, &q)?.position(h.x, h.y).inner_size(h.w.max(1.0), h.h.max(1.0)).focusable(false).build()?;
     let _ = w.set_ignore_cursor_events(true);
-    let _ = w.show();
+    show_inactive(app, &hot);
     let s = Slider { kind, label: label.clone(), hot, hot_id: hwnd(&w).unwrap_or(0), screen, sc, edge: edge.into(), open: false, wide: false };
     if kind == "dock" { if let Some(h) = hwnd(&win) { let r = phys(shape_of(&s), sc); let _ = app.run_on_main_thread(move || win::region(h, r)); } }
     SLIDERS.lock().unwrap().push(s);

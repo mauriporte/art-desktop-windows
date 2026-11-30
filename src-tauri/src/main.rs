@@ -47,6 +47,19 @@ fn frame_style() -> String {
   document.head ? add() : document.addEventListener("DOMContentLoaded", add);
 }})()"#, host = serde_json::to_string(&host).unwrap(), css = serde_json::to_string(&css).unwrap())
 }
+// no Windows title bar painted on our borderless windows: tao keeps WS_CAPTION, and Windows' default handling of
+// WM_NCACTIVATE / WM_NCPAINT painted a classic "Tauri App" bar over the dock (seen in the 30/11 screen recording at the
+// dock window's top-left, clipped to its strip). lParam -1 tells DefWindowProc not to repaint the frame (Chromium does
+// the same); WM_NCPAINT is skipped
+unsafe extern "system" fn no_frame_paint(h: windows_sys::Win32::Foundation::HWND, msg: u32, wp: usize, lp: isize, _id: usize, _d: usize) -> isize {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{WM_NCACTIVATE, WM_NCPAINT};
+    match msg {
+        WM_NCPAINT => 0,
+        WM_NCACTIVATE => windows_sys::Win32::UI::Shell::DefSubclassProc(h, msg, wp, -1),
+        _ => windows_sys::Win32::UI::Shell::DefSubclassProc(h, msg, wp, lp),
+    }
+}
+fn guard_frame(h: isize) { unsafe { windows_sys::Win32::UI::Shell::SetWindowSubclass(h as _, Some(no_frame_paint), 0xA27F, 0); } }
 /// any page of the app (e.g. the sliders' indicator.html) with the bridge
 fn page_at<'a>(app: &'a AppHandle, label: &str, url: &str) -> tauri::Result<tauri::WebviewWindowBuilder<'a, tauri::Wry, AppHandle>> {
     let b = WebviewWindowBuilder::new(app, label, WebviewUrl::App(url.into()))
@@ -57,6 +70,12 @@ fn page_at<'a>(app: &'a AppHandle, label: &str, url: &str) -> tauri::Result<taur
     // debug builds: DevTools protocol on 127.0.0.1:9339, to check pages without showing or clicking them
     #[cfg(debug_assertions)]
     let b = b.additional_browser_args("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --remote-debugging-port=9339");
+    // release builds: only when started with ART_CDP_PORT set (a one-off check or settings copy; localhost only)
+    #[cfg(not(debug_assertions))]
+    let b = match std::env::var("ART_CDP_PORT").ok().and_then(|p| p.parse::<u16>().ok()) {
+        Some(p) => b.additional_browser_args(&format!("--remote-debugging-port={p}")),
+        None => b,
+    };
     Ok(b)
 }
 
@@ -219,8 +238,13 @@ mod win {
 }
 
 fn main() {
+    // no "ghost" windows: when the main thread is busy for a few seconds (an app the dock opens taking the focus),
+    // Windows covered our windows with a white "Tauri App" title bar; Chromium/Electron turn ghosting off the same way
+    unsafe { windows_sys::Win32::UI::WindowsAndMessaging::DisableProcessWindowsGhosting() }
     *SHIM.lock().unwrap() = include_str!("shim.js").replace("/*PRELOAD*/", include_str!("../../electron/preload.cjs"));
     tauri::Builder::default()
+        // every window: its frame never painted (guard_frame), on the window's own thread
+        .on_page_load(|wv, _| { if let Ok(h) = wv.window().hwnd() { let h = h.0 as isize; let _ = wv.app_handle().run_on_main_thread(move || guard_frame(h)); } })
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new()
             .with_shortcuts(["ctrl+alt+t", "ctrl+alt+shift+t"]).expect("shortcut")

@@ -13,15 +13,24 @@ public static class ShellIcon {
   [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr h);
   [StructLayout(LayoutKind.Sequential)] struct BITMAP { public int bmType, bmWidth, bmHeight, bmWidthBytes; public ushort bmPlanes, bmBitsPixel; public IntPtr bmBits; }
   [DllImport("gdi32.dll")] static extern int GetObject(IntPtr h, int size, out BITMAP bm);
+  [StructLayout(LayoutKind.Sequential)] struct BMIH { public int biSize, biWidth, biHeight; public short biPlanes, biBitCount; public int biCompression, biSizeImage, biXPelsPerMeter, biYPelsPerMeter, biClrUsed, biClrImportant; }
+  [StructLayout(LayoutKind.Sequential)] struct DIBSECTION { public BITMAP dsBm; public BMIH dsBmih; public int f0, f1, f2; public IntPtr dshSection; public int dsOffset; }
+  [DllImport("gdi32.dll")] static extern int GetObject(IntPtr h, int size, out DIBSECTION ds);
+  // a DIB section says its own row order (biHeight > 0: bottom row first); a picture read the wrong way is upside down
+  static Bitmap View(DIBSECTION ds) {
+    var bm = ds.dsBm; var fmt = System.Drawing.Imaging.PixelFormat.Format32bppPArgb;
+    return ds.dsBmih.biHeight > 0 ? new Bitmap(bm.bmWidth, bm.bmHeight, -bm.bmWidthBytes, fmt, bm.bmBits + bm.bmWidthBytes * (bm.bmHeight - 1))
+      : new Bitmap(bm.bmWidth, bm.bmHeight, bm.bmWidthBytes, fmt, bm.bmBits);
+  }
   public static void Save(string path, string png, int px) {
     Guid iid = typeof(IShellItemImageFactory).GUID; IShellItemImageFactory f;
     SHCreateItemFromParsingName(path, IntPtr.Zero, ref iid, out f);
     IntPtr hbm; f.GetImage(new SIZE(px, px), 0x4 /* SIIGBF_ICONONLY */, out hbm);
     try {
       // the shell hands back a 32-bit premultiplied DIB section: wrap its pixels directly to keep the alpha channel
-      BITMAP bm; GetObject(hbm, Marshal.SizeOf(typeof(BITMAP)), out bm);
+      DIBSECTION ds; GetObject(hbm, Marshal.SizeOf(typeof(DIBSECTION)), out ds); var bm = ds.dsBm;
       if (bm.bmBitsPixel != 32 || bm.bmBits == IntPtr.Zero) { using (var b = Image.FromHbitmap(hbm)) b.Save(png, System.Drawing.Imaging.ImageFormat.Png); return; }
-      using (var view = new Bitmap(bm.bmWidth, bm.bmHeight, bm.bmWidthBytes, System.Drawing.Imaging.PixelFormat.Format32bppPArgb, bm.bmBits))
+      using (var view = View(ds))
       using (var copy = new Bitmap(view)) copy.Save(png, System.Drawing.Imaging.ImageFormat.Png);
     } finally { DeleteObject(hbm); }
   }
