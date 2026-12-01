@@ -55,7 +55,10 @@ unsafe extern "system" fn no_frame_paint(h: windows_sys::Win32::Foundation::HWND
     use windows_sys::Win32::UI::WindowsAndMessaging::{WM_NCACTIVATE, WM_NCPAINT};
     match msg {
         WM_NCPAINT => 0,
-        WM_NCACTIVATE => windows_sys::Win32::UI::Shell::DefSubclassProc(h, msg, wp, -1),
+        // answered here (TRUE: the activation goes ahead): even with lParam -1, DefWindowProc painted the whole classic
+        // frame around the notch when a click activated it (30/11 recording + message log: frame up at WM_NCACTIVATE,
+        // gone at the next resize)
+        WM_NCACTIVATE => 1,
         _ => windows_sys::Win32::UI::Shell::DefSubclassProc(h, msg, wp, lp),
     }
 }
