@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Camera, RotateCcw, BatteryMedium, Circle, ChevronRight } from 'lucide-react'
+import { Camera, RotateCcw, BatteryMedium, Circle, ChevronRight, Play, Pause, Volume1, Sun } from 'lucide-react'
 import JarvisTalk from './JarvisTalk.jsx'
 import Sortable from './Sortable.jsx'
 import { house } from './house.js'
@@ -64,6 +64,11 @@ function EntityTile({ t, s, flash, refresh }) {
   if (domain === 'switch' || domain === 'light' || domain === 'input_boolean') { right = <Switch on={s?.state === 'on'} disabled={missing} onClick={() => call('toggle')} />; sub = missing ? sub : tr(s.state === 'on' ? 'On' : 'Off') }
   if (domain === 'binary_sensor') { right = <Circle size={12} className={s?.state === 'on' ? 'fill-accent text-accent' : 'text-muted'} />; sub = tr(s?.state === 'on' ? 'Connected' : 'Disconnected') }
   if (domain === 'sensor' && s?.last_answer_by) sub = `${s.state} · ${s.last_answer_by}`
+  if (domain === 'media_player') { // play/pause + volume, like HA's media tile features
+    if (!missing && s.title) sub = s.title
+    right = <button disabled={missing} className="rounded-full bg-[#3a3a3c] px-3 py-1 hover:brightness-125" onClick={() => call('media_play_pause')}>
+      {s?.state === 'playing' ? <Pause size={14} /> : <Play size={14} />}</button>
+  }
   if (domain === 'button' || domain === 'script') { // a script (the IA tab's M5Stick) runs like a button press
     sub = confirming ? tr('Press again to confirm') : domain === 'script' ? sub : `${tr('Last')}: ${ago(s?.state)}`
     right = <button className={`rounded-full px-3 py-1 text-xs font-semibold ${confirming ? 'bg-accent text-ink' : 'bg-[#3a3a3c]'}`}
@@ -80,6 +85,20 @@ function EntityTile({ t, s, flash, refresh }) {
         </div>
         {right}
       </div>
+      {domain === 'light' && s?.state === 'on' && s.brightness != null && ( // a dimmable light (HA's light-brightness feature)
+        <label className="flex items-center gap-2 text-muted">
+          <Sun size={14} />
+          <input type="range" min="1" max="100" key={s.brightness} defaultValue={Math.round(s.brightness / 2.55)} className="flex-1 accent-accent"
+            onMouseUp={(e) => call('turn_on', { brightness_pct: Number(e.target.value) })} />
+        </label>
+      )}
+      {domain === 'media_player' && s?.volume != null && (
+        <label className="flex items-center gap-2 text-muted">
+          <Volume1 size={14} />
+          <input type="range" min="0" max="100" key={s.volume} defaultValue={Math.round(s.volume * 100)} className="flex-1 accent-accent"
+            onMouseUp={(e) => call('volume_set', { volume_level: Number(e.target.value) / 100 })} />
+        </label>
+      )}
       {(domain === 'select' || domain === 'input_select') && s?.options && (
         <div className="flex flex-wrap gap-1">
           {s.options.map((o) => (
@@ -93,14 +112,22 @@ function EntityTile({ t, s, flash, refresh }) {
 }
 
 // a section may hold sub-sections; "fold": true = folded like HA's expander-cards (the IA tab, 01/12)
-function Section({ sec, tab, states, flash, refresh }) {
+// a web page tile (HA's iframe card: a device's live screen), shown only while its "when" entity is on, like HA's visibility
+function FrameTile({ t, states }) {
+  if (t.when && states[t.when]?.state !== 'on') return null
+  return <iframe src={t.iframe} title={tr(t.name ?? 'Screen')} className="col-span-full aspect-video w-full rounded-2xl bg-black" />
+}
+
+// path: the parent sections' names, so two "Pantalla"s (Box, Stick) keep separate tile orders
+function Section({ sec, tab, states, flash, refresh, path = tab }) {
+  const name = `${path}:${sec.section}`
   const body = <>
-    {sec.tiles.length > 0 && <Sortable name={`${tab}:${sec.section}`} className="grid gap-2" style={{ gridTemplateColumns: `repeat(${sec.cols}, minmax(0, 1fr))` }}>
-      {sec.tiles.map((t) => t.camera
-        ? <CameraTile key={t.camera} t={t} states={states} flash={flash} />
+    {sec.tiles.length > 0 && <Sortable name={path === tab ? name : `${tab}:${sec.section}@${path}`} className="grid gap-2" style={{ gridTemplateColumns: `repeat(${sec.cols}, minmax(0, 1fr))` }}>
+      {sec.tiles.map((t) => t.iframe ? <FrameTile key={t.iframe} t={t} states={states} />
+        : t.camera ? <CameraTile key={t.camera} t={t} states={states} flash={flash} />
         : <EntityTile key={t.entity} t={t} s={states[t.entity]} flash={flash} refresh={refresh} />)}
     </Sortable>}
-    {sec.sections?.map((s) => <Section key={s.section} sec={s} tab={tab} states={states} flash={flash} refresh={refresh} />)}
+    {sec.sections?.map((s) => <Section key={s.section} sec={s} tab={tab} states={states} flash={flash} refresh={refresh} path={name} />)}
   </>
   if (sec.fold) return (
     <details className="group shrink-0 rounded-2xl bg-card/40 open:pb-3">
@@ -127,7 +154,7 @@ export default function HaTiles({ tab }) {
   const [msg, setMsg] = useState('')
   const timer = useRef()
   const all = (ss) => ss.flatMap((s) => [s, ...all(s.sections ?? [])])
-  const ids = all(sections).flatMap((s) => s.tiles.flatMap((t) => [t.entity, t.capture].filter(Boolean)))
+  const ids = all(sections).flatMap((s) => s.tiles.flatMap((t) => [t.entity, t.capture, t.when].filter(Boolean)))
   const refresh = () => ha('states', ids).then((r) => { if (r.error) setError(r.error); else { setStates(r.value); setError('') } })
   useEffect(() => { refresh(); const id = setInterval(refresh, 3000); return () => clearInterval(id) }, [tab])
   // a dashboard tile's assistant borrowing this talk card (Notch.jsx)
