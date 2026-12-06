@@ -244,6 +244,12 @@ fn main() {
     // no "ghost" windows: when the main thread is busy for a few seconds (an app the dock opens taking the focus),
     // Windows covered our windows with a white "Tauri App" title bar; Chromium/Electron turn ghosting off the same way
     unsafe { windows_sys::Win32::UI::WindowsAndMessaging::DisableProcessWindowsGhosting() }
+    // a panic in a background task ends only that task, silently: keep its trace (the dead dock watch, 04/12)
+    std::panic::set_hook(Box::new(|p| {
+        use std::io::Write;
+        let line = format!("{:?} {p}\n", std::time::SystemTime::now());
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(art_core::dir().join("art-desktop.log")) { let _ = f.write_all(line.as_bytes()); }
+    }));
     *SHIM.lock().unwrap() = include_str!("shim.js").replace("/*PRELOAD*/", include_str!("../../electron/preload.cjs"));
     tauri::Builder::default()
         // every window: its frame never painted (guard_frame), on the window's own thread

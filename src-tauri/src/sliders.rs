@@ -23,6 +23,8 @@ impl R { pub fn has(&self, x: f64, y: f64) -> bool { x >= self.x && x < self.x +
 // hot_id: the indicator's HWND, kept so its space reservation can be released after the window is gone
 pub struct Slider { pub kind: &'static str, pub label: String, pub hot: String, pub hot_id: isize, pub screen: R, pub sc: f64, pub edge: String, pub open: bool, pub wide: bool }
 pub static SLIDERS: Mutex<Vec<Slider>> = Mutex::new(Vec::new());
+// a panic while it was held must not stop the cursor watch and the re-layout for good (docks gone after a screen switch, 04/12)
+fn sl() -> std::sync::MutexGuard<'static, Vec<Slider>> { SLIDERS.lock().unwrap_or_else(|e| e.into_inner()) }
 static NEXT: AtomicUsize = AtomicUsize::new(0); // window labels are never reused (a destroyed one may still be closing)
 static EXTRA: AtomicUsize = AtomicUsize::new(0); // open apps that aren't pinned (main.cjs extraApps)
 
@@ -89,7 +91,7 @@ fn shape_of(s: &Slider) -> R {
     dock_shape(&s.edge, size(s.kind, s.screen, &s.edge).0, st.thick, s.wide, st.expanded)
 }
 /// a dock's visible part relative to its window (notch:inside counts only that); None for the other sliders
-pub fn dock_part(label: &str) -> Option<R> { SLIDERS.lock().unwrap().iter().find(|s| s.label == label && s.kind == "dock").map(shape_of) }
+pub fn dock_part(label: &str) -> Option<R> { sl().iter().find(|s| s.label == label && s.kind == "dock").map(shape_of) }
 
 mod win {
     use windows_sys::Win32::Graphics::Gdi::{CreateRectRgn, SetWindowRgn};
@@ -123,10 +125,15 @@ fn key(b: R) -> String { format!("{},{}", b.x, b.y) }
 // "Always on top" (the dock's menu, per screen, on unless turned off)
 fn on_top(b: R) -> bool { dock_conf()["_onTop"][key(b)] != false }
 
-fn set(app: &AppHandle, label: &str, r: R) {
+// physical pixels: a logical position is converted with the scale of the screen the window is on now, which is wrong
+// across screens of different scales (the 250% TV as primary next to a 100% HP, 04/12); R is in its own screen's DIP
+fn set(app: &AppHandle, label: &str, r: R, sc: f64) {
     if let Some(w) = app.get_webview_window(label) {
-        let _ = w.set_position(tauri::LogicalPosition::new(r.x, r.y));
-        let _ = w.set_size(tauri::LogicalSize::new(r.w, r.h));
+        let _ = w.set_position(tauri::PhysicalPosition::new((r.x * sc).round() as i32, (r.y * sc).round() as i32));
+        let _ = w.set_size(tauri::PhysicalSize::new((r.w * sc).round() as u32, (r.h * sc).round() as u32));
+        // crossing onto a screen of another scale, Windows rescales and shifts the window once: put it back
+        let _ = w.set_position(tauri::PhysicalPosition::new((r.x * sc).round() as i32, (r.y * sc).round() as i32));
+        let _ = w.set_size(tauri::PhysicalSize::new((r.w * sc).round() as u32, (r.h * sc).round() as u32));
     }
 }
 // the notch's height for its tab's tiles (Notch.jsx notch:height, main.cjs w.fit), per notch window
@@ -142,34 +149,54 @@ pub fn notch_height(app: &AppHandle, label: &str, h: f64) {
     if !(160.0..=2000.0).contains(&h) { return } // up to the screen (Notch.jsx caps it there)
     let h = h.round();
     { let mut f = FIT.lock().unwrap(); if f.iter().any(|(l, v)| l == label && *v == h) { return } f.retain(|(l, _)| l != label); f.push((label.to_string(), h)); }
-    let open = SLIDERS.lock().unwrap().iter().any(|s| s.label == label && s.kind == "notch" && s.open);
+    let open = sl().iter().any(|s| s.label == label && s.kind == "notch" && s.open);
     if open { place(app, label, true) }
 }
 /// opens or closes a slider (main.cjs place()); open = the window on screen, the dash hidden
 pub fn place(app: &AppHandle, label: &str, open: bool) {
-    let mut all = SLIDERS.lock().unwrap();
+    let mut all = sl();
     let Some(s) = all.iter_mut().find(|s| s.label == label || s.hot == label) else { return };
     s.open = open;
     let (mut o, mut c, hot) = bounds(s.kind, s.screen, &s.edge);
     if s.kind == "notch" { if let Some(h) = fit_of(&s.label) { fit_notch(&mut o, &mut c, s.screen, &s.edge, h) } }
-    set(app, &s.hot, hot);
+    set(app, &s.hot, hot, s.sc);
     if s.kind == "dock" { set_shape(app, &s.label, shape_of(s), s.sc) }
-    set(app, &s.label, if open { o } else { c });
+    set(app, &s.label, if open { o } else { c }, s.sc);
     if let Some(h) = app.get_webview_window(&s.hot) { if open { let _ = h.hide(); } else { show_inactive(app, &s.hot) } }
     show_inactive(app, &s.label);
     if open { if let Some(w) = app.get_webview_window(&s.label) { let _ = w.emit_to(w.label(), "notch:opened", json!([])); } }
     // a dock that isn't always on top still comes up front when it opens
     if open && s.kind == "dock" && !on_top(s.screen) { raise(app, &s.label, false) }
 }
-fn is_open(label: &str) -> bool { SLIDERS.lock().unwrap().iter().any(|s| s.label == label && s.open) }
-fn docks() -> Vec<String> { SLIDERS.lock().unwrap().iter().filter(|s| s.kind == "dock").map(|s| s.label.clone()).collect() }
+fn is_open(label: &str) -> bool { sl().iter().any(|s| s.label == label && s.open) }
+fn docks() -> Vec<String> { sl().iter().filter(|s| s.kind == "dock").map(|s| s.label.clone()).collect() }
 /// every dock placed again with its new size (main.cjs refreshDocks / extraApps)
 pub fn refresh(app: &AppHandle) { for l in docks() { place(app, &l, is_open(&l)) } }
 /// the number of open unpinned apps the docks make room for; a change resizes every dock
 pub fn set_extra(app: &AppHandle, n: usize) { if EXTRA.swap(n, Relaxed) != n { refresh(app) } }
 
+// the display's monitor id (MONITOR\<EDID maker+model>\…) for a screen name like \.\DISPLAY1
+fn monitor_id(name: &str) -> String {
+    use windows_sys::Win32::Graphics::Gdi::{EnumDisplayDevicesW, DISPLAY_DEVICEW};
+    let n: Vec<u16> = name.encode_utf16().chain([0]).collect();
+    // every monitor of the adapter is listed under each of its outputs (the TV first here): the active one is this screen's
+    for i in 0.. {
+        let mut d: DISPLAY_DEVICEW = unsafe { std::mem::zeroed() };
+        d.cb = std::mem::size_of::<DISPLAY_DEVICEW>() as u32;
+        if unsafe { EnumDisplayDevicesW(n.as_ptr(), i, &mut d, 0) } == 0 { break }
+        if d.StateFlags & 1 != 0 { return String::from_utf16_lossy(&d.DeviceID).trim_end_matches('\0').to_string() }
+    }
+    String::new()
+}
+// screens never used (dock.json "_skipScreens": parts of a monitor id, e.g. a TV Windows switches on for a moment)
+fn skipped(name: &str) -> bool {
+    let c = dock_conf();
+    let Some(list) = c["_skipScreens"].as_array().filter(|l| !l.is_empty()) else { return false };
+    let id = monitor_id(name);
+    list.iter().filter_map(|v| v.as_str()).any(|p| !p.is_empty() && id.contains(p))
+}
 fn screens(app: &AppHandle) -> Vec<(R, f64)> {
-    app.available_monitors().unwrap_or_default().iter().map(|m| {
+    app.available_monitors().unwrap_or_default().iter().filter(|m| !m.name().is_some_and(|n| skipped(n))).map(|m| {
         let sc = m.scale_factor();
         (R { x: m.position().x as f64 / sc, y: m.position().y as f64 / sc, w: m.size().width as f64 / sc, h: m.size().height as f64 / sc }, sc)
     }).collect()
@@ -190,14 +217,16 @@ fn create(app: &AppHandle, kind: &'static str, screen: R, sc: f64, edge: &str) -
     // the side panel is frosted glass while pinned; an effect can't be switched on a live window (panel_pinned recreates it)
     if kind == "panel" && dock_conf()["_panelPinned"] == true { b = b.effects(tauri::window::EffectsBuilder::new().effect(tauri::window::Effect::Acrylic).build()) }
     let win = b.build()?;
+    set(app, &label, closed, sc);
     let corner = if kind == "panel" { "tr" } else if kind == "spotify" { "tl" } else { "" };
     let q = format!("indicator.html?edge={edge}&kind={kind}&corner={corner}&r={},{},{},{}", h.x, h.y, h.w, h.h);
     let w = crate::page_at(app, &hot, &q)?.position(h.x, h.y).inner_size(h.w.max(1.0), h.h.max(1.0)).focusable(false).build()?;
+    set(app, &hot, h, sc);
     let _ = w.set_ignore_cursor_events(true);
     show_inactive(app, &hot);
     let s = Slider { kind, label: label.clone(), hot, hot_id: hwnd(&w).unwrap_or(0), screen, sc, edge: edge.into(), open: false, wide: false };
     if kind == "dock" { if let Some(h) = hwnd(&win) { let r = phys(shape_of(&s), sc); let _ = app.run_on_main_thread(move || win::region(h, r)); } }
-    SLIDERS.lock().unwrap().push(s);
+    sl().push(s);
     Ok(label)
 }
 fn add(app: &AppHandle, kind: &'static str, s: R, sc: f64, edge: &str) -> Option<String> {
@@ -211,12 +240,17 @@ fn later(app: &AppHandle, ms: u64, f: impl FnOnce(&AppHandle) + Send + 'static) 
 /// the notch on every screen, the panel on the rightmost, a dock per screen, Spotify on the leftmost (main.cjs layout()).
 /// Called again when the screens change: the new windows are made first, then the old ones go
 pub fn layout(app: &AppHandle) {
-    let old = std::mem::take(&mut *SLIDERS.lock().unwrap());
+    let old = std::mem::take(&mut *sl());
     let all = screens(app);
     let rs: Vec<R> = all.iter().map(|s| s.0).collect();
     for (s, sc) in &all { add(app, "notch", *s, *sc, "top"); }
     if let Some((r, sc)) = all.iter().copied().reduce(|a, b| if b.0.x + b.0.w > a.0.x + a.0.w { b } else { a }) { add(app, "panel", r, sc, "right"); }
-    for (s, sc) in &all { let e = dock_edge(*s, &rs); if e != "off" { add(app, "dock", *s, *sc, &e); } }
+    for (s, sc) in &all {
+        let e = dock_edge(*s, &rs);
+        if e == "off" { continue }
+        // a single screen left (the HDMI switch gave the others away, 04/12): both side docks on it
+        if all.len() == 1 && (e == "left" || e == "right") { for e in ["left", "right"] { add(app, "dock", *s, *sc, e); } } else { add(app, "dock", *s, *sc, &e); }
+    }
     if let Some((l, sc)) = all.iter().copied().reduce(|a, b| if b.0.x < a.0.x { b } else { a }) { add(app, "spotify", l, sc, "left"); }
     let new_docks = docks();
     later(app, 1500, move |app| for l in new_docks { reserve(app, &l) }); // once the windows exist
@@ -251,7 +285,7 @@ fn release(id: isize) {
 }
 /// reserves or releases a dock's strip as dock.json "_reserve" says for its screen (main.cjs reserveDock)
 pub fn reserve(app: &AppHandle, label: &str) {
-    let Some((id, edge, b, sc)) = SLIDERS.lock().unwrap().iter().find(|s| s.label == label && s.kind == "dock").map(|s| (s.hot_id, s.edge.clone(), s.screen, s.sc)) else { return };
+    let Some((id, edge, b, sc)) = sl().iter().find(|s| s.label == label && s.kind == "dock").map(|s| (s.hot_id, s.edge.clone(), s.screen, s.sc)) else { return };
     if id == 0 { return }
     if dock_conf()["_reserve"][key(b)] != true { return release(id) }
     let cmd = appbar(id, &edge, b, sc, crate::dock::state(label).thick);
@@ -266,7 +300,7 @@ pub fn reserve(app: &AppHandle, label: &str) {
 }
 /// re-shapes a dock after the page reported its icons' real thickness (dock:thick)
 pub fn reshape(app: &AppHandle, label: &str) {
-    let v = SLIDERS.lock().unwrap().iter().find(|s| s.label == label && s.kind == "dock").map(|s| (shape_of(s), s.sc));
+    let v = sl().iter().find(|s| s.label == label && s.kind == "dock").map(|s| (shape_of(s), s.sc));
     if let Some((r, sc)) = v { set_shape(app, label, r, sc) }
 }
 
@@ -275,7 +309,7 @@ fn drop_windows(app: &AppHandle, s: Slider) {
     for l in [&s.label, &s.hot] { if let Some(w) = app.get_webview_window(l) { let _ = w.destroy(); } }
 }
 fn remove(app: &AppHandle, label: &str) -> Option<(R, f64, String)> {
-    let s = { let mut all = SLIDERS.lock().unwrap(); let i = all.iter().position(|s| s.label == label)?; all.remove(i) };
+    let s = { let mut all = sl(); let i = all.iter().position(|s| s.label == label)?; all.remove(i) };
     let r = (s.screen, s.sc, s.edge.clone());
     drop_windows(app, s);
     Some(r)
@@ -298,7 +332,7 @@ pub fn dock_on(app: &AppHandle, screen_key: &str) {
 /// panel:pinned: saved as dock.json "_panelPinned"; the panel is made again (acrylic while pinned, see-through otherwise)
 pub fn panel_pinned(app: &AppHandle, label: &str, on: bool) {
     let mut c = dock_conf();
-    if !SLIDERS.lock().unwrap().iter().any(|s| s.label == label && s.kind == "panel") || (c["_panelPinned"] == true) == on { return }
+    if !sl().iter().any(|s| s.label == label && s.kind == "panel") || (c["_panelPinned"] == true) == on { return }
     c["_panelPinned"] = json!(on);
     save_dock_conf(&c);
     if let Some((b, sc, edge)) = remove(app, label) { add(app, "panel", b, sc, &edge); }
@@ -306,11 +340,11 @@ pub fn panel_pinned(app: &AppHandle, label: &str, on: bool) {
 /// the notch slider on the screen under the cursor, and whether it is open
 pub fn notch_here(app: &AppHandle) -> Option<(String, bool)> {
     let (x, y, _) = crate::cursor(app);
-    SLIDERS.lock().unwrap().iter().find(|s| s.kind == "notch" && s.screen.has(x, y)).map(|s| (s.label.clone(), s.open))
+    sl().iter().find(|s| s.kind == "notch" && s.screen.has(x, y)).map(|s| (s.label.clone(), s.open))
 }
 /// releases every dock's strip, synchronously (the app is quitting)
 pub fn release_all() {
-    let ids: Vec<isize> = SLIDERS.lock().unwrap().iter().filter(|s| s.kind == "dock" && s.hot_id != 0).map(|s| s.hot_id).collect();
+    let ids: Vec<isize> = sl().iter().filter(|s| s.kind == "dock" && s.hot_id != 0).map(|s| s.hot_id).collect();
     for id in ids { tauri::async_runtime::block_on(win_cmd(format!("appbaroff {id}"))); }
 }
 
@@ -336,7 +370,7 @@ pub fn watch(app: AppHandle) {
             let (x, y, _) = crate::cursor(&a);
             let mut shapes = vec![];
             let hit = {
-                let mut all = SLIDERS.lock().unwrap();
+                let mut all = sl();
                 for s in all.iter_mut().filter(|s| s.kind == "dock" && s.open && !crate::dock::state(&s.label).expanded) {
                     let (o, r) = (bounds(s.kind, s.screen, &s.edge).0, shape_of(s));
                     let wide = R { x: o.x + r.x, y: o.y + r.y, ..r }.has(x, y);
@@ -353,7 +387,7 @@ pub fn watch(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
         loop {
             tokio::time::sleep(Duration::from_secs(2)).await;
-            let hots: Vec<String> = SLIDERS.lock().unwrap().iter().filter(|s| !s.open).map(|s| s.hot.clone()).collect();
+            let hots: Vec<String> = sl().iter().filter(|s| !s.open).map(|s| s.hot.clone()).collect();
             for h in hots {
                 if let Some(w) = a.get_webview_window(&h) { let _ = w.set_always_on_top(true); }
                 raise(&a, &h, true);

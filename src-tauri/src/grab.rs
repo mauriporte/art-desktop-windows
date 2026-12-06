@@ -215,13 +215,14 @@ fn pick(app: &AppHandle, from: &str, r: &Value) {
     let (wx, wy, ww, wh) = s.work;
     if *MODE.lock().unwrap() == "ask" {
         let (w, h) = (460.0, 560.0);
-        open(app, "grab-ask", image, (wx + ww - w - 40.0, wy + 40.0, w, h), |b| b.title("A.R.T. Ask"))
+        open(app, "grab-ask", image, (wx + ww - w - 40.0, wy + 40.0, w, h), |b| b.title("A.R.T. Ask").min_inner_size(300.0, 300.0))
     } else {
         // the editor, sized to the picture (at most most of the screen), on that screen
         let w = (c.2 as f64 + 40.0).max(640.0).min(ww - 80.0);
-        let h = (c.3 as f64 + 120.0).min(wh - 80.0);
+        // the toolbar wraps on a narrow window (every button stays reachable): room for its rows above a tiny picture
+        let h = (c.3 as f64 + 120.0).max(260.0).min(wh - 80.0);
         open(app, "grab-edit", image, ((wx + (ww - w) / 2.0).round(), (wy + (wh - h) / 2.0).round(), w, h),
-            |b| b.title("A.R.T. Grab").always_on_top(false).skip_taskbar(false).resizable(true))
+            |b| b.title("A.R.T. Grab").always_on_top(false).skip_taskbar(false).resizable(true).min_inner_size(360.0, 240.0))
     }
 }
 
@@ -232,7 +233,7 @@ fn pin(app: &AppHandle, from: &WebviewWindow, url: &str) {
     let (dx, dy, dw, dh) = logical(m.work_area().clone(), m.scale_factor());
     let k = 1f64.min(dw * 0.5 / sw).min(dh * 0.5 / sh);
     // shortcut: Tauri has no setAspectRatio, so a resized pin can stretch; add a WM_SIZING hook if that bothers
-    open(app, "grab-pin", url.into(), (dx + 40.0, dy + 40.0, (sw * k).round(), (sh * k).round()), |b| b.resizable(true).maximizable(false).shadow(true))
+    open(app, "grab-pin", url.into(), (dx + 40.0, dy + 40.0, (sw * k).round(), (sh * k).round()), |b| b.resizable(true).maximizable(false).shadow(true).min_inner_size(32.0, 32.0))
 }
 
 fn save(url: &str) -> Value {

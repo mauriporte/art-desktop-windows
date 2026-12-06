@@ -1,6 +1,6 @@
 [package]
 name = "art-desktop"
-version = "0.2.3"
+version = "0.2.4"
 edition = "2021"
 description = "A.R.T. Desktop for Windows, Tauri v2 shell: the React UI in ../src, the shared backend in mauriporte/art-core"
 license = "MIT"
